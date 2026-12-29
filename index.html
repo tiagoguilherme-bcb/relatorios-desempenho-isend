@@ -36,6 +36,12 @@ header p{margin-top:6px;font-family:'DM Mono',monospace;font-size:11px;letter-sp
 .tab-btn.is-active{background:var(--accent-glow);border-color:var(--accent-dim);color:var(--accent);}
 .dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
 
+/* SAMPLE TOGGLE */
+.sample-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;}
+.sample-toggle{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:12.5px;color:var(--text);user-select:none;}
+.sample-toggle input{accent-color:var(--accent);width:15px;height:15px;cursor:pointer;}
+.sample-hint{font-family:'DM Mono',monospace;font-size:10.5px;color:var(--muted);}
+
 /* KPI */
 .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px;}
 .kpi-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:20px;position:relative;overflow:hidden;}
@@ -54,8 +60,9 @@ header p{margin-top:6px;font-family:'DM Mono',monospace;font-size:11px;letter-sp
 
 /* CHART CARD */
 .chart-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px;display:flex;flex-direction:column;}
-.ct{font-family:'Syne',sans-serif;font-weight:600;font-size:14px;margin-bottom:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.ct{font-family:'Syne',sans-serif;font-weight:600;font-size:14px;margin-bottom:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
 .csub{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);margin-bottom:16px;}
+.sample-tag{font-family:'DM Mono',monospace;font-size:9.5px;padding:3px 8px;border-radius:100px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fbbf24;letter-spacing:.5px;}
 .canvas-box{position:relative;width:100%;height:260px;}
 .canvas-box.tall{height:290px;}
 .r2{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-bottom:14px;}
@@ -170,6 +177,13 @@ header p{margin-top:6px;font-family:'DM Mono',monospace;font-size:11px;letter-sp
           <button class="tab-btn" data-company="Trib Pass" onclick="setCompany('Trib Pass')"><span class="dot" style="background:#fb923c"></span>Trib Pass</button>
         </div>
       </div>
+      <div class="sample-bar">
+        <label class="sample-toggle">
+          <input type="checkbox" id="min-sample-check" checked onchange="renderDashboard()">
+          <span><strong>Relevância estatística nos destaques:</strong> exigir mínimo de 5 disparos para eleger Melhor Dia / Horário (evita distorções como Domingo com apenas 2 envios)</span>
+        </label>
+        <span class="sample-hint" id="sample-status">Filtro ativo (≥ 5 envios/faixa)</span>
+      </div>
     </div>
   </div>
 
@@ -260,8 +274,8 @@ header p{margin-top:6px;font-family:'DM Mono',monospace;font-size:11px;letter-sp
         <div class="canvas-box tall"><canvas id="chart-month"></canvas></div>
       </div>
       <div class="chart-card">
-        <div class="ct">Taxa de Clique por Horário (CTR %)</div>
-        <div class="csub">Média da taxa de cliques únicos por faixa horária de disparo</div>
+        <div class="ct"><span>Taxa de Clique por Horário (CTR %)</span><span class="sample-tag" id="tag-hour-cl">★ com relevância amostral</span></div>
+        <div class="csub">Média da taxa de cliques únicos por faixa horária (entre parênteses: nº de disparos)</div>
         <div class="canvas-box tall"><canvas id="chart-hour-click"></canvas></div>
       </div>
     </div>
@@ -269,13 +283,13 @@ header p{margin-top:6px;font-family:'DM Mono',monospace;font-size:11px;letter-sp
     <!-- ROW 2: TAXA DE ABERTURA POR HORÁRIO + TAXA POR DIA DA SEMANA -->
     <div class="r22">
       <div class="chart-card">
-        <div class="ct">Taxa de Abertura por Horário (%)</div>
-        <div class="csub">Média da taxa de aberturas únicas por faixa horária de disparo</div>
+        <div class="ct"><span>Taxa de Abertura por Horário (%)</span><span class="sample-tag" id="tag-hour-ab">★ com relevância amostral</span></div>
+        <div class="csub">Média da taxa de aberturas únicas por faixa horária (entre parênteses: nº de disparos)</div>
         <div class="canvas-box tall"><canvas id="chart-hour-open"></canvas></div>
       </div>
       <div class="chart-card">
-        <div class="ct">Performance por Dia da Semana</div>
-        <div class="csub">Comparativo conjunto de Taxa de Abertura (%) e Taxa de Clique (%)</div>
+        <div class="ct"><span>Performance por Dia da Semana</span><span class="sample-tag" id="tag-weekday">★ com relevância amostral</span></div>
+        <div class="csub">Comparativo de Abertura (%) e Clique (%) com indicação do volume de disparos por dia</div>
         <div class="canvas-box tall"><canvas id="chart-weekday"></canvas></div>
       </div>
     </div>
@@ -424,7 +438,28 @@ Chart.defaults.color = '#94a3b8';
 Chart.defaults.font.family = "'DM Mono', monospace";
 Chart.defaults.font.size = 11;
 
+function pickBestWithSample(statsList, metricKey, minSample) {
+  if (!statsList || statsList.length === 0) return { item: null, usedFallback: false };
+  const eligible = statsList.filter(x => x.count >= minSample);
+  if (eligible.length > 0) {
+    return {
+      item: [...eligible].sort((a,b) => b[metricKey] - a[metricKey])[0],
+      usedFallback: false
+    };
+  }
+  return {
+    item: [...statsList].sort((a,b) => b[metricKey] - a[metricKey])[0],
+    usedFallback: true
+  };
+}
+
 function renderDashboard() {
+  const useMinSample = document.getElementById('min-sample-check').checked;
+  const minSample = useMinSample ? 5 : 1;
+  document.getElementById('sample-status').textContent = useMinSample
+    ? 'Filtro ativo (≥ 5 envios/faixa)'
+    : 'Sem filtro mínimo (todos os envios)';
+
   const filtered = RAW_DATA.filter(r => {
     const matchY = currentYear === 'ALL' || r.a === currentYear;
     const matchC = currentCompany === 'ALL' || r.e === currentCompany;
@@ -489,10 +524,15 @@ function renderDashboard() {
     };
   });
 
-  const bestHCl = [...hourStats].sort((a,b) => b.cl - a.cl)[0];
-  const bestHAb = [...hourStats].sort((a,b) => b.ab - a.ab)[0];
-  const bestDCl = [...dayStats].sort((a,b) => b.cl - a.cl)[0];
-  const bestDAb = [...dayStats].sort((a,b) => b.ab - a.ab)[0];
+  const resHCl = pickBestWithSample(hourStats, 'cl', minSample);
+  const resHAb = pickBestWithSample(hourStats, 'ab', minSample);
+  const resDCl = pickBestWithSample(dayStats, 'cl', minSample);
+  const resDAb = pickBestWithSample(dayStats, 'ab', minSample);
+
+  const bestHCl = resHCl.item;
+  const bestHAb = resHAb.item;
+  const bestDCl = resDCl.item;
+  const bestDAb = resDAb.item;
 
   document.getElementById('best-h-cl').textContent = bestHCl ? bestHCl.label + '00' : '—';
   document.getElementById('best-h-cl-sub').textContent = bestHCl ? `Média ${fmtPct(bestHCl.cl)}% (${bestHCl.count} disp.)` : '—';
@@ -503,6 +543,11 @@ function renderDashboard() {
   document.getElementById('best-d-ab').textContent = bestDAb ? bestDAb.d : '—';
   document.getElementById('best-d-ab-sub').textContent = bestDAb ? `Média ${fmtPct(bestDAb.ab)}% (${bestDAb.count} disp.)` : '—';
 
+  const tagText = useMinSample ? '★ destaque (≥ 5 envios)' : '★ destaque (bruto)';
+  document.getElementById('tag-hour-cl').textContent = tagText;
+  document.getElementById('tag-hour-ab').textContent = tagText;
+  document.getElementById('tag-weekday').textContent = tagText;
+
   // 3. Overview Charts (Visão Geral: Ano & Empresa)
   const ovWrap = document.getElementById('overview-charts-wrap');
   const showOverview = (currentYear === 'ALL' || currentCompany === 'ALL');
@@ -512,7 +557,6 @@ function renderDashboard() {
   destroyChart('overviewShare');
 
   if (showOverview) {
-    // Left chart: Annual comparison for selected company (or all companies)
     const years = [2024, 2025, 2026];
     const yearBase = RAW_DATA.filter(r => currentCompany === 'ALL' || r.e === currentCompany);
     const yrEnv = years.map(y => yearBase.filter(r => r.a === y).reduce((s, r) => s + r.env, 0));
@@ -595,7 +639,6 @@ function renderDashboard() {
       }
     });
 
-    // Right chart: Company breakdown for selected year (or all years)
     const compBase = RAW_DATA.filter(r => currentYear === 'ALL' || r.a === currentYear);
     const compNames = ['Clube','Operadora','Voalá','Maior idade','Pluna','Corporativo','Trib Pass'];
     const compStats = compNames.map(c => {
@@ -719,12 +762,19 @@ function renderDashboard() {
   charts['hourClick'] = new Chart(document.getElementById('chart-hour-click'), {
     type: 'bar',
     data: {
-      labels: hourStats.map(x => x.h === bestHCl.h ? x.label + ' ★' : x.label),
+      labels: hourStats.map(x => {
+        const star = (bestHCl && x.h === bestHCl.h) ? ' ★' : '';
+        return `${x.label} (${x.count})${star}`;
+      }),
       datasets: [{
         label: 'Taxa de Clique (%)',
         data: hourStats.map(x => Number(x.cl.toFixed(2))),
-        backgroundColor: hourStats.map(x => x.h === bestHCl.h ? pal.hex : hexToRgba(pal.hex, 0.38)),
-        borderColor: pal.hex,
+        backgroundColor: hourStats.map(x => {
+          if (bestHCl && x.h === bestHCl.h) return pal.hex;
+          if (useMinSample && x.count < minSample) return 'rgba(100,116,139,0.22)';
+          return hexToRgba(pal.hex, 0.38);
+        }),
+        borderColor: hourStats.map(x => (useMinSample && x.count < minSample) ? '#64748b' : pal.hex),
         borderWidth: 1,
         borderRadius: 5
       }]
@@ -737,7 +787,11 @@ function renderDashboard() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => `CTR Médio: ${fmtPct(ctx.raw)}% (${hourStats[ctx.dataIndex].count} campanhas)`
+            label: ctx => {
+              const st = hourStats[ctx.dataIndex];
+              const note = (useMinSample && st.count < minSample) ? ' · amostra baixa (<5)' : '';
+              return `CTR Médio: ${fmtPct(ctx.raw)}% (${st.count} campanhas${note})`;
+            }
           }
         }
       },
@@ -753,12 +807,19 @@ function renderDashboard() {
   charts['hourOpen'] = new Chart(document.getElementById('chart-hour-open'), {
     type: 'bar',
     data: {
-      labels: hourStats.map(x => x.h === bestHAb.h ? x.label + ' ★' : x.label),
+      labels: hourStats.map(x => {
+        const star = (bestHAb && x.h === bestHAb.h) ? ' ★' : '';
+        return `${x.label} (${x.count})${star}`;
+      }),
       datasets: [{
         label: 'Taxa de Abertura (%)',
         data: hourStats.map(x => Number(x.ab.toFixed(2))),
-        backgroundColor: hourStats.map(x => x.h === bestHAb.h ? pal.hex : hexToRgba(pal.hex, 0.38)),
-        borderColor: pal.hex,
+        backgroundColor: hourStats.map(x => {
+          if (bestHAb && x.h === bestHAb.h) return pal.hex;
+          if (useMinSample && x.count < minSample) return 'rgba(100,116,139,0.22)';
+          return hexToRgba(pal.hex, 0.38);
+        }),
+        borderColor: hourStats.map(x => (useMinSample && x.count < minSample) ? '#64748b' : pal.hex),
         borderWidth: 1,
         borderRadius: 5
       }]
@@ -771,7 +832,11 @@ function renderDashboard() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => `Abertura Média: ${fmtPct(ctx.raw)}% (${hourStats[ctx.dataIndex].count} campanhas)`
+            label: ctx => {
+              const st = hourStats[ctx.dataIndex];
+              const note = (useMinSample && st.count < minSample) ? ' · amostra baixa (<5)' : '';
+              return `Abertura Média: ${fmtPct(ctx.raw)}% (${st.count} campanhas${note})`;
+            }
           }
         }
       },
@@ -786,14 +851,14 @@ function renderDashboard() {
   destroyChart('weekday');
   charts['weekday'] = new Chart(document.getElementById('chart-weekday'), {
     data: {
-      labels: dayStats.map(x => x.d),
+      labels: dayStats.map(x => `${x.d} (${x.count})`),
       datasets: [
         {
           type: 'bar',
           label: 'Abertura Média (%)',
           data: dayStats.map(x => Number(x.ab.toFixed(2))),
-          backgroundColor: hexToRgba(pal.hex, 0.68),
-          borderColor: pal.hex,
+          backgroundColor: dayStats.map(x => (useMinSample && x.count < minSample) ? 'rgba(100,116,139,0.28)' : hexToRgba(pal.hex, 0.68)),
+          borderColor: dayStats.map(x => (useMinSample && x.count < minSample) ? '#64748b' : pal.hex),
           borderWidth: 1,
           borderRadius: 5,
           yAxisID: 'y'
@@ -819,6 +884,11 @@ function renderDashboard() {
         legend: { labels: { boxWidth: 12, color: '#cbd5e1' } },
         tooltip: {
           callbacks: {
+            afterTitle: items => {
+              const st = dayStats[items[0].dataIndex];
+              const warn = (useMinSample && st.count < minSample) ? ' ⚠ amostra baixa (<5 envios)' : '';
+              return `${st.count} disparos${warn}`;
+            },
             label: ctx => `${ctx.dataset.label}: ${fmtPct(ctx.raw)}%`
           }
         }
@@ -887,15 +957,21 @@ function renderDashboard() {
   tbody.appendChild(trTotal);
 
   // 10. Insights Automáticos
-  const worstDCl = [...dayStats].sort((a,b) => a.cl - b.cl)[0];
+  const eligibleDays = dayStats.filter(x => x.count >= minSample);
+  const dayPool = eligibleDays.length > 0 ? eligibleDays : dayStats;
+  const worstDCl = [...dayPool].sort((a,b) => a.cl - b.cl)[0];
   const topCancHour = [...hourStats].sort((a,b) => b.canc - a.canc)[0];
   const topMonthEnv = [...monthStats].filter(x => x.camp > 0).sort((a,b) => b.env - a.env)[0];
+  const lowSampleDays = dayStats.filter(x => x.count < 5);
+  const lowSampleNote = (useMinSample && lowSampleDays.length > 0)
+    ? ` (Desconsiderando ${lowSampleDays.map(d => `${d.d} com ${d.count} disp.`).join(', ')} por baixa amostragem).`
+    : '.';
 
   document.getElementById('insights-title').textContent = `Insights · ${compLabel} (${yearLabel})`;
   document.getElementById('insights-container').innerHTML = `
     <div class="ibox" style="background:${pal.glow};border:1px solid ${pal.dim}">
       <span class="itag" style="color:${pal.hex}">⚡ Janela ideal de engajamento</span>
-      <span class="itext"><strong>${bestHAb.label}</strong> concentra a maior média de abertura (<strong>${fmtPct(bestHAb.ab)}%</strong>), enquanto <strong>${bestHCl.label}</strong> lidera em cliques (<strong>${fmtPct(bestHCl.cl)}%</strong>). Por dia da semana, <strong>${bestDAb.d}</strong> lidera abertura (${fmtPct(bestDAb.ab)}%) e <strong>${bestDCl.d}</strong> lidera cliques (${fmtPct(bestDCl.cl)}%).</span>
+      <span class="itext"><strong>${bestHAb.label}</strong> (${bestHAb.count} disp.) concentra a maior média de abertura (<strong>${fmtPct(bestHAb.ab)}%</strong>), enquanto <strong>${bestHCl.label}</strong> (${bestHCl.count} disp.) lidera em cliques (<strong>${fmtPct(bestHCl.cl)}%</strong>). Por dia da semana, <strong>${bestDAb.d}</strong> lidera abertura (${fmtPct(bestDAb.ab)}%) e <strong>${bestDCl.d}</strong> lidera cliques (${fmtPct(bestDCl.cl)}%)${lowSampleNote}</span>
     </div>
     <div class="ibox" style="background:var(--surface2);border:1px solid var(--border)">
       <span class="itag" style="color:var(--muted)">📈 Pico de Volume Mensal</span>
